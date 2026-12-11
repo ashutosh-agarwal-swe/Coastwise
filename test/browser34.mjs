@@ -1,0 +1,86 @@
+import { launch, GAME_URL, shot, check, watchErrors, finish } from './lib/browser.mjs';
+// Phase 3 and 4 in the browser: rivals drawn and listed, seasons, storms, the large sea.
+const b = await launch();
+const p = await (await b.newContext({ viewport: { width: 1366, height: 820 } })).newPage();
+const errs = watchErrors(p);
+await p.route('**/fonts.googleapis.com/**', r => r.abort());
+await p.goto(GAME_URL);
+await p.evaluate(() => localStorage.clear());
+await p.reload(); await p.waitForTimeout(1200); await p.click('#wc');
+const out = await p.evaluate(() => {
+  const { Sim } = window.wakeline; window.wakeline.start(Sim.create(777)); const s = window.wakeline.state;
+  s.money = 5e6;
+  const site = (o, type, minDepth, other) => { let best = null, bd = 1e9; for (let dy = -6; dy <= 6; dy++) for (let dx = -6; dx <= 6; dx++) { const x = o.x + dx, y = o.y + dy; if (Sim.placeCheck(s, type, x, y)) continue; const b = Sim.berthFor(s, x, y); if (s.depth[b] < minDepth) continue; if (other != null && !Sim.findPath(s, b, other, 2)) continue; const d = Math.hypot(dx, dy); if (d < bd && d <= (Sim.BUILD[type].radius || 3) + 1) { bd = d; best = [x, y]; } } return best; };
+  const terms = [];
+  for (const t of [...s.towns].sort((a, b) => b.pop - a.pop)) { const q = site(t, 'paxterm', 2, terms[0] && terms[0].berth); if (q) terms.push(Sim.build(s, 'paxterm', ...q).term); if (terms.length >= 4) break; }
+  const pd = site(s.towns.find(t => Math.hypot(t.x - terms[0].x, t.y - terms[0].y) < 8) || terms[0], 'depot', 2, terms[0].berth); if (pd) Sim.build(s, 'depot', ...pd);
+  const r = Sim.createRoute(s, [terms[0].id, terms[1].id], 'coastferry'); for (let k = 0; k < 3; k++) Sim.buyShip(s, r.route.id);
+  s.month = 34; // past the gentle start
+  for (let k = 0; k < Sim.TPD * Sim.DPM * 14; k++) Sim.tick(s);
+  const c = window.wakeline.R.cam; const t0 = terms[0]; c.x = t0.x; c.z = t0.y; c.dist = 45; c.pitch = 1.0;
+  return { terms: terms.length, rivals: s.rivals.map(r => r.name + ':' + r.routes.length), rivalShips: s.rivalShips.length, fees: s.last && s.last.fees, share: (Sim.marketShare(s) ?? 1).toFixed(2), season: Sim.seasonName(s) };
+});
+console.log('rivals', JSON.stringify(out));
+check(out.rivals.length > 0 && out.rivalShips > 0, 'a rival line starts after the gentle start: ' + JSON.stringify(out));
+await p.waitForTimeout(700); await p.screenshot({ path: shot('p3-rivals.png') });
+await p.click('[data-panel="finance"]');
+await p.waitForTimeout(300); await p.screenshot({ path: shot('p3-finance.png') });
+await p.evaluate(() => { const s = window.wakeline.state; s.month = Math.floor(s.month / 12) * 12 + 13; s.storm = 3; window.wakeline.openPanel(null); });
+await p.waitForTimeout(700); await p.screenshot({ path: shot('p3-winter-storm.png') });
+console.log('date', await p.textContent('#date'));
+check((await p.textContent('#date')).includes('winter'), 'the date shows the season');
+await p.evaluate(() => { localStorage.setItem('wakeline-size', '160'); sessionStorage.setItem('wakeline-new-seed', '31'); });
+await p.reload(); await p.waitForTimeout(2500);
+console.log('large', JSON.stringify(await p.evaluate(() => ({ N: window.wakeline.Sim.N, towns: window.wakeline.state.towns.length, inds: window.wakeline.state.inds.length }))));
+check(await p.evaluate(() => window.wakeline.Sim.N === 220 && !window.wakeline.state.regions), 'someone who picked the large map before regions gets the open sea, at 220 x 220');
+await p.screenshot({ path: shot('p4-large.png') });
+await p.evaluate(() => localStorage.setItem('wakeline-size', '100'));
+// New sea: pick a kind of coast; the choice is described, remembered and shown in the Company panel
+await p.evaluate(() => { localStorage.setItem('wakeline-map', 'regions'); const m = document.querySelector('#modal'); if (!m.hidden) { window.wakeline.ui.modal = null; m.hidden = true; } window.wakeline.openPanel('menu'); });
+await p.waitForTimeout(300);
+await p.selectOption('#mcoast', 'reef');
+check(/barrier reef/.test(await p.textContent('#coastblurb')), 'choosing a coast shows what it is like');
+await p.fill('#seed', '4'); await p.click('#nw'); await p.waitForTimeout(2500);
+await p.evaluate(() => { const m = document.querySelector('#modal'); if (!m.hidden) { window.wakeline.ui.modal = null; m.hidden = true; } });
+const reefSea = await p.evaluate(() => { const s = window.wakeline.state; return { coast: s.coast, reef: s.reef.reduce((n, v) => n + v, 0), kept: localStorage.getItem('wakeline-coast') }; });
+check(reefSea.coast === 'reef' && reefSea.reef > 100 && reefSea.kept === 'reef', `a new sea is drawn as a reef coast (${reefSea.reef} reef tiles) and the choice is kept for next time`);
+await p.evaluate(() => { const m = document.querySelector('#modal'); if (!m.hidden) { window.wakeline.ui.modal = null; m.hidden = true; } window.wakeline.openPanel('menu'); });
+await p.waitForTimeout(300);
+check(/This sea: Reef coast, regions/.test(await p.textContent('#coastnow')), 'the Company panel names the coast');
+await p.evaluate(() => { const W = window.wakeline; W.openPanel(null); const s = W.state, i = s.reef.findIndex(v => v); W.R.cam.x = i % s.N; W.R.cam.z = (i / s.N) | 0; W.R.cam.dist = 40; });
+await p.waitForTimeout(800); await p.screenshot({ path: shot('p5-reef.png') });
+const cards = async cat => p.evaluate(c => { const W = window.wakeline; W.ui.cat = c; W.setTool({ kind: 'inspect' }); W.renderToolbar(); return [...document.querySelectorAll('#tray .tc b')].map(e => e.textContent); }, cat);
+const reefStatus = await p.evaluate(() => { const W = window.wakeline, s = W.state, i = s.reef.findIndex(v => v); W.ui.hover = { x: i % s.N, y: (i / s.N) | 0 }; W.updateStatus(); return document.querySelector('#status').textContent; });
+check(/^Reef/.test(reefStatus), 'pointing at a reef says so in the status line: ' + reefStatus.split('·').slice(0, 2).join('·').trim());
+const reefShips = await cards('route'), reefGuards = await cards('guard');
+check(reefShips.includes('Hovercraft') && !reefShips.includes('Ice-class barge') && !reefGuards.includes('Icebreaker'), 'off the ice coast, the Routes tray has the hovercraft but no ice-class barge, and Coast guard no icebreaker');
+await p.evaluate(() => { const W = window.wakeline; W.ui.cat = null; W.renderToolbar(); });
+// northern ice: in the second winter the rivers and shallows show frozen and a held ship says so
+await p.evaluate(() => { const m = document.querySelector('#modal'); if (!m.hidden) { window.wakeline.ui.modal = null; m.hidden = true; } window.wakeline.openPanel('menu'); });
+await p.selectOption('#mcoast', 'ice'); await p.fill('#seed', '2'); await p.click('#nw'); await p.waitForTimeout(2500);
+const ice = await p.evaluate(() => { const W = window.wakeline, s = W.state; s.month = 11; W.Sim.updateIce(s); const n = s.ice.reduce((a, v) => a + v, 0); const i = s.ice.findIndex((v, k) => v && s.kind[k] === 2); W.R.cam.x = i % s.N; W.R.cam.z = (i / s.N) | 0; W.R.cam.dist = 45; const m = document.querySelector('#modal'); if (!m.hidden) { window.wakeline.ui.modal = null; m.hidden = true; } return n; });
+await p.waitForTimeout(900); await p.screenshot({ path: shot('p5-ice.png') });
+const iceShips = await cards('route'), iceGuards = await cards('guard');
+check(iceShips.includes('Ice-class barge') && iceGuards.includes('Icebreaker'), 'on the ice coast, the ice-class barge and the icebreaker are for sale');
+const lane = await p.evaluate(() => { const W = window.wakeline, s = W.state; W.ui.cat = null; W.renderToolbar(); const i = s.ice.findIndex((v, k) => v && s.kind[k] === 2); let n = 0; for (let k = 0; k < 8; k++) n += W.Sim.breakIce(s, i % s.N + 0.5 + k, ((i / s.N) | 0) + 0.5); return n; });
+await p.waitForTimeout(900); await p.screenshot({ path: shot('p5-ice-lane.png') });
+check(lane > 0, `an icebreaker's lane opens the ice on the map (${lane} tiles)`);
+const iceStatus = await p.evaluate(() => { const W = window.wakeline, s = W.state, i = s.ice.findIndex(v => v); W.ui.hover = { x: i % s.N, y: (i / s.N) | 0 }; W.updateStatus(); return document.querySelector('#status').textContent; });
+check(/frozen until April/.test(iceStatus), 'pointing at frozen water says so in the status line');
+const fleet = await p.evaluate(() => { const W = window.wakeline, S = W.Sim, s = W.state, g = s.suggest; s.money = 1e7;
+  S.build(s, 'depot', g.yx, g.yy); const a = S.build(s, 'paxterm', g.ax, g.ay).term; const r = S.buyGuard(s, 'icebreaker', { posts: [a.id] });
+  W.openPanel('fleet'); const row = [...document.querySelectorAll('#panel tr')].find(tr => /Icebreaker/.test(tr.textContent)); return { ok: r.ok, row: row ? row.textContent : '' }; });
+check(fleet.ok && /breaking ice/.test(fleet.row) && !/sunk/.test(fleet.row), 'the Fleet panel says an icebreaker is breaking ice, not how many pirates it sank');
+// the 5 × 5 Land grid fits a 320 px phone, with short prices
+await p.setViewportSize({ width: 320, height: 640 }); await p.waitForTimeout(400);
+const grid = await p.evaluate(async () => { const W = window.wakeline, s = W.state; s.regions.bought = 9; W.openPanel('land'); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  const g = document.querySelector('.rgrid'), pn = document.querySelector('#panel'), pr = pn.getBoundingClientRect();
+  const cells = [...g.querySelectorAll('.rg')], out = cells.filter(c => c.getBoundingClientRect().right > pr.right + 0.5 || c.scrollWidth > c.clientWidth + 1).length;
+  return { n: cells.length, out, scroll: pn.scrollWidth > pn.clientWidth + 1, price: cells.map(c => c.querySelector('small').textContent).find(x => /M$/.test(x)) || '' }; });
+await p.screenshot({ path: shot('p5-land-320.png') });
+check(grid.n === 25 && grid.out === 0 && !grid.scroll && /^\$\d+(\.\d+)?M$/.test(grid.price), `on a 320 px phone all 25 regions fit the Land panel, with prices like ${grid.price}`);
+await p.setViewportSize({ width: 1366, height: 820 });
+check(ice > 1000 && await p.evaluate(() => window.wakeline.state.events.length >= 0), `the ice shows on the map (${ice} frozen tiles)`);
+await p.evaluate(() => { localStorage.removeItem('wakeline-coast'); localStorage.removeItem('wakeline-map'); });
+finish(errs);
+await b.close();

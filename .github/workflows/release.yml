@@ -1,0 +1,57 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+# Read-only by default; only the publishing job, after every test has passed on this exact commit, can write.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test the tagged commit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      # A release is tested only on the exact dependency tree in package-lock.json: without one it stops here.
+      - name: Install the locked dependencies
+        run: |
+          if [ ! -f package-lock.json ]; then
+            echo "::error::No package-lock.json. Run Actions › Make the lockfile once, then tag the release again." >&2; exit 1
+          fi
+          npm ci --no-audit --no-fund
+      - run: npm run check
+      - run: npm run lint
+      - run: npm test
+      - run: npx playwright install --with-deps chromium
+      - name: Browser tests
+        run: npm run test:browser
+
+  release:
+    name: Publish
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      # The tag reaches the shell only as a quoted environment variable, after it is checked to be a plain version.
+      - name: Check the tag is a version and matches package.json
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then echo "Not a version tag: $TAG" >&2; exit 1; fi
+          test "v$(node -p "require('./package.json').version")" = "$TAG"
+      - run: npm run package
+      - name: Publish the release with the offline zip
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" dist/*.zip --title "Coastwise $TAG" --generate-notes

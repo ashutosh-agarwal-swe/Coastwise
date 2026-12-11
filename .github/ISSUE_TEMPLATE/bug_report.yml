@@ -1,0 +1,32 @@
+name: Bug report
+description: Something broke, looked wrong or ran slowly
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. Start a new company with seed 1234\n2. ..."
+  - type: textarea
+    id: report
+    attributes:
+      label: Error or performance report
+      description: If the crash screen appeared, click "Copy error report" and paste it here. For slowness, press F3, wait ten seconds, click "Copy report" and paste it here.
+      render: json
+  - type: textarea
+    id: save
+    attributes:
+      label: Save file
+      description: Company › Download save file, then drag the file into this box. It lets us load your exact game.
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and computer
+      placeholder: Chrome 131 on Windows 11, laptop with integrated graphics

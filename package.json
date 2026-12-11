@@ -1,0 +1,34 @@
+{
+  "name": "coastwise",
+  "version": "0.3.0",
+  "private": true,
+  "description": "A low-poly 3D shipping-company game that runs in the browser, with no install and no libraries.",
+  "license": "MIT",
+  "author": "Ashutosh Agarwal <ashutosh.agarwal@unb.ca>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ashutosh-agarwal-swe/coastwise.git"
+  },
+  "homepage": "https://ashutosh-agarwal-swe.github.io/coastwise/",
+  "bugs": {
+    "url": "https://github.com/ashutosh-agarwal-swe/coastwise/issues"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "serve": "node scripts/serve.mjs",
+    "check": "node scripts/check-syntax.mjs",
+    "test": "node test/run.mjs node",
+    "test:browser": "node test/run.mjs browser",
+    "test:all": "node test/run.mjs all",
+    "lint": "eslint .",
+    "package": "node scripts/package.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.15.0",
+    "eslint": "9.15.0",
+    "globals": "15.12.0",
+    "playwright": "1.49.0"
+  }
+}

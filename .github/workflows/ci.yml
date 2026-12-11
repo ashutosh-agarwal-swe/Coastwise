@@ -1,0 +1,116 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Simulation, balance and saves
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install (locked when package-lock.json is committed)
+        run: |
+          if [ -f package-lock.json ]; then npm ci --no-audit --no-fund
+          else echo "::warning::No package-lock.json yet, so this run's indirect dependencies may differ from the next. Run Actions › Make the lockfile once."; npm install --no-audit --no-fund; fi
+      - name: Syntax check
+        run: npm run check
+      - name: Node tests
+        run: npm test
+      - name: Lint
+        run: npm run lint
+
+  browser:
+    name: Browser (chromium)
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install (locked when package-lock.json is committed)
+        run: |
+          if [ -f package-lock.json ]; then npm ci --no-audit --no-fund
+          else echo "::warning::No package-lock.json yet, so this run's indirect dependencies may differ from the next. Run Actions › Make the lockfile once."; npm install --no-audit --no-fund; fi
+      - run: npx playwright install --with-deps chromium
+      - name: Browser tests
+        run: npm run test:browser
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-chromium
+          path: test-output/
+          retention-days: 14
+
+  browser-other:
+    name: Browser (${{ matrix.browser }}, advisory)
+    # Firefox and WebKit run the same suites but do not block deploys until they pass on CI:
+    # headless WebGL2 on Linux runners varies by browser.
+    needs: test
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install (locked when package-lock.json is committed)
+        run: |
+          if [ -f package-lock.json ]; then npm ci --no-audit --no-fund
+          else echo "::warning::No package-lock.json yet, so this run's indirect dependencies may differ from the next. Run Actions › Make the lockfile once."; npm install --no-audit --no-fund; fi
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Browser tests
+        run: npm run test:browser
+        env:
+          BROWSER: ${{ matrix.browser }}
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-${{ matrix.browser }}
+          path: test-output/
+          retention-days: 14
+
+  deploy:
+    name: Deploy to GitHub Pages
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test, browser]
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Collect the game files
+        run: |
+          mkdir _site
+          cp index.html sim.js render.js ui.js _site/
+          touch _site/.nojekyll
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4

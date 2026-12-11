@@ -1,0 +1,35 @@
+name: Make the lockfile
+
+# Run by hand (Actions › Make the lockfile › Run workflow): resolves the exact versions in package.json, writes
+# package-lock.json and commits it to the branch the workflow runs on. After that, CI and releases install from
+# it with `npm ci`, and Dependabot keeps it up to date. Run it again only to rebuild the lockfile from scratch.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  lockfile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Resolve dependencies and write package-lock.json
+        run: npm install --package-lock-only --no-audit --no-fund
+      - name: Check the lockfile installs
+        run: npm ci --no-audit --no-fund --ignore-scripts
+      - name: Commit it
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          if git diff --quiet --exit-code -- package-lock.json 2>/dev/null && git ls-files --error-unmatch package-lock.json >/dev/null 2>&1; then
+            echo "package-lock.json is already up to date"; exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          git commit -m "Add package-lock.json, made by the Make the lockfile workflow"
+          git push origin "HEAD:$BRANCH"

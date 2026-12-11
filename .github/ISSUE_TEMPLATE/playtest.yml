@@ -1,0 +1,22 @@
+name: Playtest notes
+description: Notes from a playing session, good or bad
+labels: [playtest]
+body:
+  - type: input
+    id: length
+    attributes:
+      label: How long you played, and how far you got
+      placeholder: 45 minutes, about 3,000 people
+  - type: textarea
+    id: notes
+    attributes:
+      label: What felt good, what felt confusing or unfair
+      description: PLAYTESTING.md lists the questions we most want answered.
+    validations:
+      required: true
+  - type: textarea
+    id: perf
+    attributes:
+      label: Performance report (optional)
+      description: Press F3 during a busy moment, wait ten seconds, click "Copy report" and paste it here.
+      render: json
